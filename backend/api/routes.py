@@ -9,12 +9,14 @@ from backend.services.scheme_service import (
 )
 from Nimisha.api.profile_routes import router as profile_router
 from Nimisha.api.recommendation_routes import router as recommendation_router
+from Nimisha.api.alert_routes import router as alert_router
 
 router = APIRouter()
 
-# Register Citizen Profile and Recommendation routers
+# Register Citizen Profile, Recommendation, and Alert routers
 router.include_router(profile_router)
 router.include_router(recommendation_router)
+router.include_router(alert_router)
 
 
 @router.get(
