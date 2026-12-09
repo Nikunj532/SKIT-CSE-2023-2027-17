@@ -30,8 +30,11 @@ class RecommendationService:
     def _extract_income_ceiling(scheme: Scheme, citizen_category: str) -> Optional[float]:
         """
         Parses income ceilings from scheme eligibility text and specific known rules.
+        Prioritizes explicit eligibility criteria over description text so benefit
+        amounts are not misread as income caps.
         """
-        full_text = " ".join(scheme.eligibility + [scheme.description, scheme.name]).lower()
+        elig_text = " ".join(scheme.eligibility).lower()
+        full_text = f"{elig_text} {scheme.description} {scheme.name}".lower()
 
         # Specific known state/central scheme thresholds
         if scheme.scheme_id == "sch_devnarayan_sc" or "devnarayan" in full_text:
@@ -43,23 +46,114 @@ class RecommendationService:
                 return 150000.0
             return 250000.0
 
-        # Regex search for Rs. X Lakhs or ceiling patterns
-        # Matches e.g. "2.5 lakhs", "2,50,000", "1.5 lakh"
-        lakh_match = re.search(r'(?:rs\.?|inr)?\s*([0-9]+(?:\.[0-9]+)?)\s*(?:lakh|lakhs)', full_text)
-        if lakh_match:
-            try:
-                lakhs = float(lakh_match.group(1))
-                return lakhs * 100000.0
-            except ValueError:
-                pass
+        # Search eligibility statements first, then income-contextualized description
+        candidates = [elig_text]
+        if any(k in full_text for k in ("income", "earning", "salary", "annual", "ceiling", "bpl")):
+            candidates.append(full_text)
 
-        num_match = re.search(r'(?:rs\.?|inr)\s*([0-9]{1,2}(?:,[0-9]{2,3})+)', full_text)
-        if num_match:
-            try:
-                num_str = num_match.group(1).replace(",", "")
-                return float(num_str)
-            except ValueError:
-                pass
+        for text_block in candidates:
+            if not text_block:
+                continue
+            lakh_match = re.search(
+                r'(?:income[^.\n]{0,40}?)?(?:rs\.?|inr)?\s*([0-9]+(?:\.[0-9]+)?)\s*(?:lakh|lakhs)',
+                text_block,
+            )
+            if lakh_match:
+                if text_block is elig_text or any(
+                    kw in text_block[max(0, lakh_match.start() - 50):lakh_match.end() + 25]
+                    for kw in ("income", "ceiling", "exceed", "below", "less than", "annual", "family")
+                ):
+                    try:
+                        return float(lakh_match.group(1)) * 100000.0
+                    except ValueError:
+                        pass
+
+            num_match = re.search(r'(?:rs\.?|inr)\s*([0-9]{1,2}(?:,[0-9]{2,3})+)', text_block)
+            if num_match:
+                if text_block is elig_text or any(
+                    kw in text_block[max(0, num_match.start() - 50):num_match.end() + 25]
+                    for kw in ("income", "ceiling", "exceed", "below", "less than", "annual", "family")
+                ):
+                    try:
+                        return float(num_match.group(1).replace(",", ""))
+                    except ValueError:
+                        pass
+
+        return None
+
+    @staticmethod
+    def _extract_age_bounds(scheme: Scheme) -> Tuple[Optional[int], Optional[int]]:
+        """
+        Extracts explicit minimum and maximum age requirements (in years)
+        from scheme eligibility rules and description.
+        """
+        search_text = " ".join(scheme.eligibility + [scheme.description, scheme.name]).lower()
+
+        # Range patterns: "between 18 and 40 years", "18 to 35 years", "aged 18-60"
+        range_patterns = [
+            r'(?:aged?|age\s*(?:group|limit|between)?\s*:?\s*)?between\s+(\d{1,3})\s+(?:and|to|-)\s+(\d{1,3})\s*(?:years?|yrs?)',
+            r'(?:aged?|age\s*(?:group|limit)?\s*:?\s*)(\d{1,3})\s*(?:to|-)\s*(\d{1,3})\s*(?:years?|yrs?)',
+            r'(\d{1,3})\s*(?:to|-)\s*(\d{1,3})\s*(?:years?\s+of\s+age|yrs?\s+old)',
+        ]
+        for pat in range_patterns:
+            m = re.search(pat, search_text)
+            if m:
+                low, high = int(m.group(1)), int(m.group(2))
+                if 0 <= low <= high <= 120:
+                    return low, high
+
+        min_age: Optional[int] = None
+        max_age: Optional[int] = None
+
+        min_patterns = [
+            r'(?:minimum\s+age(?:\s+of)?|at\s+least|aged?\s+above|above|not\s+less\s+than)\s+(\d{1,3})\s*(?:years?|yrs?)',
+            r'(\d{1,3})\s*(?:\+\s*(?:years?|yrs?)|(?:years?|yrs?)\s*(?:or|and)\s*above|(?:years?|yrs?)\s+of\s+age\s+or\s+more)',
+            r'senior\s+citizens?\s*(?:\(|aged?\s*)?(\d{2})\s*\+?',
+        ]
+        for pat in min_patterns:
+            m = re.search(pat, search_text)
+            if m:
+                val = int(m.group(1))
+                if 0 <= val <= 120:
+                    min_age = val
+                    break
+
+        max_patterns = [
+            r'(?:maximum\s+age(?:\s+of)?|below|under|not\s+exceeding|up\s*to)\s+(\d{1,3})\s*(?:years?\s+of\s+age|yrs?\s+of\s+age|years?\s+old)',
+            r'age\s*(?:limit|ceiling)?\s*(?:below|under|up\s*to|not\s+more\s+than|<=?)\s*(\d{1,3})\s*(?:years?|yrs?)?',
+        ]
+        for pat in max_patterns:
+            m = re.search(pat, search_text)
+            if m:
+                val = int(m.group(1))
+                if 0 <= val <= 120:
+                    max_age = val
+                    break
+
+        return min_age, max_age
+
+    @staticmethod
+    def _extract_gender_requirement(scheme: Scheme) -> Optional[str]:
+        """
+        Detects explicit single-gender restrictions in scheme eligibility or title.
+        Returns 'female', 'male', or None if open to all genders.
+        """
+        search_text = " ".join(scheme.eligibility + [scheme.name, scheme.description]).lower()
+
+        female_patterns = (
+            r'\bwomen\s+only\b',
+            r'\bfemale\s+(?:only|applicants?|candidates?|students?|citizens?)\b',
+            r'\bgirl\s+child(?:ren)?\b',
+            r'\bwidows?\b',
+            r'\bpregnant\s+women\b',
+            r'\blactating\s+mothers?\b',
+            r'\bmahila\s+only\b',
+        )
+        if any(re.search(pat, search_text) for pat in female_patterns):
+            return "female"
+
+        if re.search(r'\bmale\s+only\b', search_text):
+            return "male"
 
         return None
 
@@ -165,14 +259,18 @@ class RecommendationService:
                 score += 15.0
 
         # If agricultural scheme requires landholding and citizen is student/unrelated
-        if ("landholding" in scheme_text or "kisan" in scheme_text) and occ_lower not in ("farmer", "agriculture"):
+        if ("landholding" in scheme_text or "kisan" in scheme_text) and occ_lower not in (
+            "farmer", "cultivator", "agriculture", "kisan"
+        ):
             missing.append("Requires cultivable agricultural landholding ownership (e.g. Khatauni)")
 
         # -------------------------------------------------------------
         # 4. Social Category & Reserved Groups (Weight: 20 points)
         # -------------------------------------------------------------
         citizen_cat_upper = profile.category.strip().upper()
-        scheme_mentions_sc_st = any(tag in scheme_text for tag in ("sc/st", "sc ", "st ", "scheduled caste", "scheduled tribe"))
+        scheme_mentions_sc_st = bool(
+            re.search(r'\b(?:sc/st|sc|st|scheduled castes?|scheduled tribes?)\b', scheme_text)
+        )
         scheme_mentions_obc = "obc" in scheme_text or "backward" in scheme_text
 
         if scheme.scheme_id == "sch_devnarayan_sc":
@@ -203,7 +301,44 @@ class RecommendationService:
             matched.append("Scheme open to citizens across all social categories")
 
         # -------------------------------------------------------------
-        # 5. Disability & Special Inclusions
+        # 5. Age & Gender Eligibility Verification
+        # -------------------------------------------------------------
+        min_age, max_age = self._extract_age_bounds(scheme)
+        if min_age is not None or max_age is not None:
+            age_ok = True
+            if min_age is not None and profile.age < min_age:
+                age_ok = False
+                missing.append(
+                    f"Applicant age ({profile.age}) is below the minimum age requirement of {min_age} years"
+                )
+            if max_age is not None and profile.age > max_age:
+                age_ok = False
+                missing.append(
+                    f"Applicant age ({profile.age}) exceeds the maximum age limit of {max_age} years"
+                )
+            if age_ok:
+                score += 10.0
+                if min_age is not None and max_age is not None:
+                    matched.append(f"Age {profile.age} falls within eligible range ({min_age}–{max_age} years)")
+                elif min_age is not None:
+                    matched.append(f"Age {profile.age} meets minimum age requirement ({min_age}+ years)")
+                else:
+                    matched.append(f"Age {profile.age} satisfies upper age limit (up to {max_age} years)")
+            else:
+                hard_disqualified = True
+
+        gender_req = self._extract_gender_requirement(scheme)
+        if gender_req is not None:
+            citizen_gender = profile.gender.strip().lower()
+            if citizen_gender == gender_req:
+                score += 5.0
+                matched.append(f"Gender '{profile.gender}' matches scheme target criteria")
+            else:
+                missing.append(f"Scheme is restricted to {gender_req} applicants")
+                hard_disqualified = True
+
+        # -------------------------------------------------------------
+        # 6. Disability & Special Inclusions
         # -------------------------------------------------------------
         if profile.disability_status and profile.disability_status.strip().lower() in ("yes", "true", "1"):
             if "disability" in scheme_text or "divyang" in scheme_text:
@@ -259,12 +394,13 @@ class RecommendationService:
         category: Optional[str] = None,
         limit: int = 10,
         profile_id: Optional[str] = None,
+        schemes: Optional[List[Scheme]] = None,
     ) -> RecommendationResponse:
         """
         Evaluates all available schemes against a given citizen profile
         and returns personalized, ranked recommendations.
         """
-        all_schemes = get_all_schemes()
+        all_schemes = schemes if schemes is not None else get_all_schemes()
         evaluated_matches: List[SchemeEligibilityMatch] = []
 
         for scheme in all_schemes:

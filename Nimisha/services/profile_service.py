@@ -40,6 +40,11 @@ class ProfileService:
         if self.mongo_db is not None:
             self.backend_type = "mongodb"
             self.collection = self.mongo_db[PROFILES_COLLECTION]
+            try:
+                from database.mongodb import init_profiles_indexes
+                init_profiles_indexes(self.mongo_db)
+            except Exception as idx_err:
+                logger.debug("Skipping profile index init: %s", idx_err)
         else:
             self.backend_type = "json_file"
             self.collection = None

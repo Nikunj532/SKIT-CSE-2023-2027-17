@@ -157,6 +157,15 @@ class TestSchemeSearchAPI(unittest.TestCase):
         scheme = get_scheme_by_id("sch_pm_kisan", data_path=nonexistent)
         self.assertIsNone(scheme)
 
+    def test_13_search_schemes_matches_eligibility_and_benefits(self):
+        """GET /api/schemes/search?q=landholding matches eligibility criteria text."""
+        response = self.client.get("/api/schemes/search?q=landholding")
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertGreaterEqual(data["total"], 1)
+        ids = [s["scheme_id"] for s in data["schemes"]]
+        self.assertIn("sch_pm_kisan", ids)
+
 
 if __name__ == "__main__":
     unittest.main()

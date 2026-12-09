@@ -4,16 +4,15 @@ This package contains the core backend services, schemas, and API routes develop
 
 ---
 
-## 🎯 Assigned Responsibilities & Status (Form 2 Scope: Up to 20 November 2026)
+## 🎯 Assigned Responsibilities & Status (Form 2 Roadmap)
 
 | S.No | User Story / Task | Timeline | Status | Deliverables |
 |---|---|---|---|---|
 | 1 | **DB Structure supports app data** | 05/09/26 – 18/09/26 | ✅ Completed | MongoDB entities (`ProfileInDB`), collection validators, indexing specifications, `docs/database_design.md` |
 | 2 | **Citizens create/edit profile** | 19/09/26 – 09/10/26 | ✅ Completed | Citizen profile creation & editing APIs (`POST /api/profile`, `GET /api/profile/{id}`, `PUT /api/profile/{id}`, `GET /api/profile`), `ProfileService`, dual-tier persistence (MongoDB + JSON fallback) |
 | 3 | **Citizens search schemes** | 09/10/26 – 30/10/26 | ✅ Completed | Scheme search and multi-facet filtering endpoint (`GET /api/schemes/search`), keyword text matching, category & state filtering, pagination |
-| 4 | **Citizens get personalised results** | 30/10/26 – 20/11/26 | ✅ Completed | Recommendation engine (`RecommendationService`), multi-factor eligibility evaluation (geographic, income ceiling, occupation, social category, disability), `GET /api/profile/{id}/recommendations`, `POST /api/recommendations`, `POST /api/schemes/{id}/check-eligibility` |
-
-> *Note: Task 5 ("Citizens alerted on schemes - Integrated firebase push notifications") is scheduled for the subsequent sprint from 20/11/26 to 11/12/26 as per Form 2 roadmap and will be implemented in that milestone.*
+| 4 | **Citizens get personalised results** | 30/10/26 – 20/11/26 | ✅ Completed | Recommendation engine (`RecommendationService`), multi-factor eligibility evaluation (geographic, income ceiling, age bounds, gender, occupation, social category, disability), `GET /api/profile/{id}/recommendations`, `POST /api/recommendations`, `POST /api/schemes/{id}/check-eligibility` |
+| 5 | **Citizens alerted on schemes** | 20/11/26 – 11/12/26 | ✅ Completed | Firebase Admin SDK push notification integration (`AlertService`, `POST /api/citizen/notify` protected by `X-API-Key`) |
 
 ---
 
@@ -23,14 +22,17 @@ This package contains the core backend services, schemas, and API routes develop
 Nimisha/
 ├── api/
 │   ├── __init__.py               # Exports profile_router, recommendation_router
+│   ├── alert_routes.py           # Firebase push notification route (POST /citizen/notify)
 │   ├── profile_routes.py         # Profile CRUD endpoints
 │   └── recommendation_routes.py  # Eligibility check & personalized recommendation routes
 ├── schemas/
 │   ├── __init__.py               # Schema package exports
+│   ├── alert.py                  # Push notification request & response models
 │   ├── profile.py                # Citizen profile Pydantic models, Mongo validator & indexes
 │   └── recommendation.py         # Recommendation responses, match scores & eligibility models
 └── services/
     ├── __init__.py               # Service package exports
+    ├── alert_service.py          # Firebase Admin SDK configuration & FCM dispatch
     ├── profile_service.py        # Dual-tier citizen profile persistence (MongoDB / JSON file)
     └── recommendation_service.py # Eligibility determination & scoring recommendation engine
 ```

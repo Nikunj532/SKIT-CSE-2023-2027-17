@@ -80,12 +80,15 @@ def search_schemes(
     """
     schemes = load_schemes(data_path=data_path)
 
-    # 1. Keyword search (q): matches in name, description, ministry, category
+    # 1. Keyword search (q): matches in name, description, ministry, category, eligibility, benefits
     if q and q.strip():
         query_terms = q.strip().lower().split()
         filtered: List[Scheme] = []
         for s in schemes:
-            searchable_text = f"{s.name} {s.description} {s.category} {s.ministry or ''}".lower()
+            searchable_text = (
+                f"{s.name} {s.description} {s.category} {s.ministry or ''} "
+                f"{' '.join(s.eligibility)} {' '.join(s.benefits)}"
+            ).lower()
             if all(term in searchable_text for term in query_terms):
                 filtered.append(s)
         schemes = filtered
