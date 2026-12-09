@@ -1,6 +1,15 @@
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+
+def _strip_non_empty(value: Optional[str], min_len: int = 1) -> Optional[str]:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if len(cleaned) < min_len:
+        raise ValueError(f"Value must contain at least {min_len} non-whitespace character(s).")
+    return cleaned
 
 
 class ProfileBase(BaseModel):
@@ -14,6 +23,24 @@ class ProfileBase(BaseModel):
     category: str = Field(..., description="Social category (e.g. General, OBC, SC, ST, EWS)")
     disability_status: str = Field(default="No", description="Disability status (Yes/No)")
     qualification: Optional[str] = Field(default=None, description="Highest educational qualification")
+
+    @field_validator("name", "state", "district", "occupation")
+    @classmethod
+    def validate_min_two_chars(cls, v: str) -> str:
+        return _strip_non_empty(v, min_len=2)
+
+    @field_validator("gender", "category", "disability_status")
+    @classmethod
+    def validate_non_empty_label(cls, v: str) -> str:
+        return _strip_non_empty(v, min_len=1)
+
+    @field_validator("qualification")
+    @classmethod
+    def normalize_qualification(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        return cleaned if cleaned else None
 
 
 class ProfileCreate(ProfileBase):
@@ -31,6 +58,24 @@ class ProfileUpdate(BaseModel):
     category: Optional[str] = None
     disability_status: Optional[str] = None
     qualification: Optional[str] = None
+
+    @field_validator("name", "state", "district", "occupation")
+    @classmethod
+    def validate_optional_min_two_chars(cls, v: Optional[str]) -> Optional[str]:
+        return _strip_non_empty(v, min_len=2)
+
+    @field_validator("gender", "category", "disability_status")
+    @classmethod
+    def validate_optional_non_empty_label(cls, v: Optional[str]) -> Optional[str]:
+        return _strip_non_empty(v, min_len=1)
+
+    @field_validator("qualification")
+    @classmethod
+    def normalize_optional_qualification(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        cleaned = v.strip()
+        return cleaned if cleaned else None
 
 
 class ProfileResponse(ProfileBase):

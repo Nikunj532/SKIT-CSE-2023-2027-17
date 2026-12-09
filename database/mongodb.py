@@ -96,3 +96,46 @@ def init_profiles_indexes(db) -> bool:
         return False
 
 
+def init_profiles_collection(db) -> bool:
+    """
+    Idempotently creates/updates the 'profiles' MongoDB collection with its
+    $jsonSchema validator and applies required indexes.
+    """
+    if db is None:
+        return False
+    try:
+        from Nimisha.schemas.profile import (
+            PROFILES_COLLECTION,
+            PROFILES_COLLECTION_VALIDATOR,
+        )
+
+        existing = []
+        try:
+            existing = db.list_collection_names()
+        except Exception:
+            existing = []
+
+        if isinstance(existing, (list, tuple, set)) and PROFILES_COLLECTION not in existing:
+            db.create_collection(
+                PROFILES_COLLECTION,
+                validator=PROFILES_COLLECTION_VALIDATOR,
+                validationLevel="moderate",
+                validationAction="error",
+            )
+        else:
+            try:
+                db.command({
+                    "collMod": PROFILES_COLLECTION,
+                    "validator": PROFILES_COLLECTION_VALIDATOR,
+                    "validationLevel": "moderate",
+                    "validationAction": "error",
+                })
+            except Exception as mod_err:
+                logger.debug("Skipping collMod for '%s': %s", PROFILES_COLLECTION, mod_err)
+
+        return init_profiles_indexes(db)
+    except Exception as e:
+        logger.warning("Failed to initialize profiles collection: %s", e)
+        return False
+
+

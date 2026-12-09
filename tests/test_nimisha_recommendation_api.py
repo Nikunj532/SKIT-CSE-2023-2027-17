@@ -5,6 +5,7 @@ from Nimisha.services.profile_service import ProfileService
 from Nimisha.services.recommendation_service import RecommendationService
 from Nimisha.schemas.profile import ProfileBase, ProfileCreate
 from Nimisha.schemas.recommendation import EligibilityStatus
+from backend.schemas.scheme import Scheme
 
 
 class TestNimishaRecommendationAPI(unittest.TestCase):
@@ -201,6 +202,123 @@ class TestNimishaRecommendationAPI(unittest.TestCase):
         }
         res = self.client.post("/api/schemes/sch_nonexistent_xyz/check-eligibility", json=payload)
         self.assertEqual(res.status_code, 404)
+
+    def test_09_age_eligibility_boundaries_and_disqualification(self):
+        """RecommendationService enforces explicit age bounds on schemes."""
+        youth_scheme = Scheme(
+            scheme_id="sch_youth_skill",
+            name="Youth Skill Fellowship",
+            description="Skill stipend for young citizens.",
+            ministry="Ministry of Skill Development",
+            state="Central",
+            category="Education",
+            benefits=["Monthly stipend of Rs. 8,000"],
+            eligibility=["Indian citizens aged between 18 and 30 years."],
+        )
+        base = dict(
+            name="Age Tester",
+            gender="Male",
+            state="Rajasthan",
+            district="Jaipur",
+            income=100000.0,
+            occupation="Student",
+            category="General",
+            disability_status="No",
+        )
+        eligible_res = self.rec_service.evaluate_scheme_eligibility(
+            ProfileBase(age=24, **base), youth_scheme
+        )
+        self.assertTrue(eligible_res.is_eligible)
+        self.assertEqual(eligible_res.eligibility_status, EligibilityStatus.ELIGIBLE)
+
+        too_young = self.rec_service.evaluate_scheme_eligibility(
+            ProfileBase(age=16, **base), youth_scheme
+        )
+        self.assertFalse(too_young.is_eligible)
+        self.assertEqual(too_young.eligibility_status, EligibilityStatus.INELIGIBLE)
+        self.assertTrue(any("minimum age" in m.lower() for m in too_young.missing_criteria))
+
+        too_old = self.rec_service.evaluate_scheme_eligibility(
+            ProfileBase(age=38, **base), youth_scheme
+        )
+        self.assertFalse(too_old.is_eligible)
+        self.assertTrue(any("maximum age" in m.lower() for m in too_old.missing_criteria))
+
+    def test_10_gender_restriction_eligibility(self):
+        """Female-only schemes match female profiles and disqualify male profiles."""
+        women_scheme = Scheme(
+            scheme_id="sch_women_entrepreneur",
+            name="Mahila Udyam Nidhi",
+            description="Business credit support.",
+            state="Central",
+            category="Social Welfare",
+            benefits=["Subsidized business loan"],
+            eligibility=["Open to female applicants aged 21 to 50 years."],
+        )
+        common = dict(
+            age=28,
+            state="Rajasthan",
+            district="Jaipur",
+            income=150000.0,
+            occupation="Worker",
+            category="General",
+            disability_status="No",
+        )
+        female_match = self.rec_service.evaluate_scheme_eligibility(
+            ProfileBase(name="Meera", gender="Female", **common), women_scheme
+        )
+        self.assertTrue(female_match.is_eligible)
+
+        male_match = self.rec_service.evaluate_scheme_eligibility(
+            ProfileBase(name="Mohan", gender="Male", **common), women_scheme
+        )
+        self.assertFalse(male_match.is_eligible)
+        self.assertTrue(any("female" in m.lower() for m in male_match.missing_criteria))
+
+    def test_11_kisan_and_cultivator_occupations_supported(self):
+        """Occupations 'Kisan' and 'Cultivator' should qualify cleanly for PM-KISAN."""
+        for occ in ("Kisan", "Cultivator"):
+            profile = ProfileBase(
+                name="Farmer Check",
+                age=40,
+                gender="Male",
+                state="Rajasthan",
+                district="Alwar",
+                income=90000.0,
+                occupation=occ,
+                category="General",
+                disability_status="No",
+            )
+            res = self.rec_service.check_scheme_eligibility(profile, "sch_pm_kisan")
+            self.assertIsNotNone(res)
+            self.assertTrue(res.is_eligible)
+            self.assertEqual(res.eligibility_status, EligibilityStatus.ELIGIBLE)
+            self.assertEqual(res.missing_criteria, [])
+
+    def test_12_benefit_amount_not_confused_with_income_ceiling(self):
+        """Benefit figure in description should not disqualify higher-income citizens."""
+        health_scheme = Scheme(
+            scheme_id="sch_benefit_amount_test",
+            name="Universal Health Cover",
+            description="Provides medical coverage up to Rs. 5 lakh per family per year.",
+            state="Central",
+            category="Health",
+            benefits=["Cashless cover up to Rs. 5,00,000"],
+            eligibility=["Open to all resident families."],
+        )
+        high_earner = ProfileBase(
+            name="Rich Resident",
+            age=35,
+            gender="Female",
+            state="Rajasthan",
+            district="Jaipur",
+            income=900000.0,
+            occupation="Engineer",
+            category="General",
+            disability_status="No",
+        )
+        res = self.rec_service.evaluate_scheme_eligibility(high_earner, health_scheme)
+        self.assertTrue(res.is_eligible)
 
 
 if __name__ == "__main__":

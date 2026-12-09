@@ -13,7 +13,13 @@ from Nimisha.schemas.profile import (
     PROFILES_COLLECTION_VALIDATOR,
     PROFILES_INDEXES,
 )
-from database.mongodb import check_mongodb_connection, get_mongodb_uri, get_database_name
+from database.mongodb import (
+    check_mongodb_connection,
+    get_mongodb_uri,
+    get_database_name,
+    init_profiles_indexes,
+    init_profiles_collection,
+)
 
 
 class TestNimishaProfileAPI(unittest.TestCase):
@@ -261,6 +267,85 @@ class TestNimishaProfileAPI(unittest.TestCase):
         retrieved = service.get_profile(created.profile_id)
         self.assertIsNotNone(retrieved)
         self.assertEqual(retrieved.profile_id, created.profile_id)
+
+    def test_12_init_profiles_collection_validator_and_indexes(self):
+        """Verifies init_profiles_collection applies validator and creates indexes."""
+        mock_db = MagicMock()
+        mock_collection = MagicMock()
+        mock_db.__getitem__.return_value = mock_collection
+        mock_db.list_collection_names.return_value = []
+
+        ok = init_profiles_collection(mock_db)
+        self.assertTrue(ok)
+        mock_db.create_collection.assert_called_once()
+        self.assertEqual(mock_collection.create_index.call_count, len(PROFILES_INDEXES))
+
+        # When collection already exists, collMod + indexes should run
+        mock_db2 = MagicMock()
+        mock_db2.__getitem__.return_value = MagicMock()
+        mock_db2.list_collection_names.return_value = [PROFILES_COLLECTION]
+        self.assertTrue(init_profiles_collection(mock_db2))
+        mock_db2.command.assert_called_once()
+        self.assertFalse(init_profiles_indexes(None))
+
+    def test_13_profile_service_mongodb_update_and_list(self):
+        """Verifies ProfileService update_profile and list_profiles against mock MongoDB."""
+        mock_db = MagicMock()
+        mock_collection = MagicMock()
+        mock_db.__getitem__.return_value = mock_collection
+        service = ProfileService(mongo_db=mock_db)
+
+        updated_doc = {
+            "_id": "mock_oid_1",
+            "profile_id": "prof_mongo1",
+            "name": "Asha Devi",
+            "age": 34,
+            "gender": "Female",
+            "state": "Rajasthan",
+            "district": "Sikar",
+            "income": 150000.0,
+            "occupation": "Artisan",
+            "category": "OBC",
+            "disability_status": "No",
+            "qualification": "10th Pass",
+            "created_at": "2026-10-09T18:00:00Z",
+            "updated_at": "2026-11-10T10:00:00Z",
+        }
+        mock_collection.find_one_and_update.return_value = dict(updated_doc)
+        updated = service.update_profile("prof_mongo1", ProfileUpdate(income=150000.0))
+        self.assertIsNotNone(updated)
+        self.assertEqual(updated.income, 150000.0)
+        self.assertTrue(mock_collection.find_one_and_update.called)
+
+        cursor_mock = MagicMock()
+        cursor_mock.skip.return_value = cursor_mock
+        cursor_mock.limit.return_value = [dict(updated_doc)]
+        mock_collection.find.return_value = cursor_mock
+        listed = service.list_profiles(skip=0, limit=5)
+        self.assertEqual(len(listed), 1)
+        self.assertEqual(listed[0].profile_id, "prof_mongo1")
+
+    def test_14_whitespace_only_fields_rejected(self):
+        """Whitespace-only strings should fail validation on create and update."""
+        bad_payload = {
+            "name": "   ",
+            "age": 22,
+            "gender": "Female",
+            "state": "Rajasthan",
+            "district": "Jaipur",
+            "income": 100000.0,
+            "occupation": "Student",
+            "category": "General",
+        }
+        res = self.client.post("/api/profile", json=bad_payload)
+        self.assertEqual(res.status_code, 422)
+
+        valid_res = self.client.post("/api/profile", json={**bad_payload, "name": "Valid Name"})
+        self.assertEqual(valid_res.status_code, 201)
+        pid = valid_res.json()["profile_id"]
+
+        bad_upd = self.client.put(f"/api/profile/{pid}", json={"district": "  "})
+        self.assertEqual(bad_upd.status_code, 422)
 
 
 if __name__ == "__main__":

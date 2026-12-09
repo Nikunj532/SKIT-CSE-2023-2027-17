@@ -119,13 +119,14 @@ To ensure optimal query performance and business constraint enforcement, the fol
 
 ## 3. Personalized Scheme Recommendation & Eligibility Engine
 
-The recommendation engine matches citizen profiles against government welfare schemes across five weighted dimensions:
+The recommendation engine matches citizen profiles against government welfare schemes across weighted and strict eligibility dimensions:
 
 1. **Geographic Scope (25 pts)**: Validates state jurisdiction (matches resident state or Central/All India schemes).
-2. **Income Ceiling Verification (25 pts)**: Evaluates annual household income against parsed scheme income caps (e.g. ₹2.5 Lakhs for Devnarayan/Post-Matric, ₹1.5 Lakhs for OBC scholarships).
-3. **Occupation & Domain Alignment (30 pts)**: Matches student, farmer, artisan, and worker demographics against scheme objectives.
-4. **Social Category & Affirmatives (20 pts)**: Validates SC, ST, OBC, SBC, and General inclusion criteria.
-5. **Disability & Special Assistance**: Grants targeted matching boosts for Divyangjan welfare programs.
+2. **Income Ceiling Verification (25 pts)**: Evaluates annual household income against parsed scheme income caps from eligibility criteria (e.g. ₹2.5 Lakhs for Devnarayan/Post-Matric, ₹1.5 Lakhs for OBC scholarships).
+3. **Occupation & Domain Alignment (30 pts)**: Matches student, farmer/kisan/cultivator, artisan, and worker demographics against scheme objectives.
+4. **Social Category & Affirmatives (20 pts)**: Validates SC, ST, OBC, SBC, and General inclusion criteria using word-boundary matching.
+5. **Age & Gender Eligibility**: Enforces explicit age bounds (`min_age`/`max_age` in years) and gender-specific eligibility criteria where specified by the scheme.
+6. **Disability & Special Assistance**: Grants targeted matching boosts for Divyangjan welfare programs.
 
 Determinations are categorized into `Eligible` ($\ge 70\%$), `Conditionally Eligible` ($40\% - 69\%$), or `Ineligible` ($< 40\%$ or hard disqualification), returning verified criteria and missing requirements for citizen transparency.
 
@@ -138,7 +139,7 @@ The backend persistence layer implements a dual-tier strategy:
 1. **MongoDB Primary Storage:**
    - Active when MongoDB server is reachable via connection string configured in `MONGODB_URI` (default: `mongodb://localhost:27017`).
    - Database name configured via `MONGODB_DB_NAME` (default: `adhikar_setu`).
-   - Collections: `profiles`.
+   - Collections: `profiles` (schema validator and indexes initialized idempotently via `init_profiles_collection` / `init_profiles_indexes`).
    - All connection credentials remain strictly in environment variables (`.env`).
 2. **Local Fallback Storage:**
    - When MongoDB is unavailable or during standalone offline testing, `ProfileService` transparently persists to local JSON storage (`data/profiles.json`).
