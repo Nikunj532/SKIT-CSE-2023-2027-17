@@ -116,4 +116,9 @@ Once the server is running, you can access:
 * `POST /api/recommendations`: Calculate personalized recommendations for an ad-hoc profile payload (guest discovery without prior database registration).
 * `POST /api/schemes/{scheme_id}/check-eligibility`: Perform detailed eligibility audit for a specific scheme against a citizen profile.
 
+### 4. Authentication, Data Security & Citizen Alerts (`/api`)
+* `POST /api/auth/register` & `POST /api/auth/login`: Authenticate citizen accounts using PBKDF2-HMAC-SHA256 password verification and signed HS256 JWT Bearer tokens.
+* `GET /api/auth/me`: Verify current Bearer access token and inspect authenticated identity.
+* `POST /api/citizen/notify`: Dispatch Firebase Cloud Messaging (FCM) push alerts (protected via constant-time `X-API-Key` header check).
+
 
