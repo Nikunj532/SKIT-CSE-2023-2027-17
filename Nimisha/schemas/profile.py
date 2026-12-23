@@ -80,6 +80,7 @@ class ProfileUpdate(BaseModel):
 
 class ProfileResponse(ProfileBase):
     profile_id: str = Field(..., description="Unique profile identifier")
+    owner_user_id: Optional[str] = Field(default=None, description="Authenticated citizen user ID owning this profile")
     created_at: str = Field(..., description="Creation timestamp in ISO format")
     updated_at: str = Field(..., description="Last update timestamp in ISO format")
 
@@ -91,6 +92,7 @@ class ProfileInDB(ProfileBase):
     """
     id: Optional[str] = Field(None, alias="_id", description="MongoDB ObjectId string")
     profile_id: str = Field(..., description="Unique business profile identifier (e.g. prof_12345678)")
+    owner_user_id: Optional[str] = Field(default=None, description="Authenticated owner user ID")
     created_at: str = Field(..., description="Creation timestamp in ISO format")
     updated_at: str = Field(..., description="Last update timestamp in ISO format")
 
@@ -149,6 +151,7 @@ PROFILES_COLLECTION_VALIDATOR = {
             "category": {"bsonType": "string"},
             "disability_status": {"bsonType": "string"},
             "qualification": {"bsonType": ["string", "null"]},
+            "owner_user_id": {"bsonType": ["string", "null"]},
             "created_at": {"bsonType": "string"},
             "updated_at": {"bsonType": "string"}
         }
@@ -158,6 +161,7 @@ PROFILES_COLLECTION_VALIDATOR = {
 # MongoDB indexes for collection performance & constraints
 PROFILES_INDEXES = [
     {"keys": [("profile_id", 1)], "unique": True, "name": "idx_profile_id_unique"},
+    {"keys": [("owner_user_id", 1)], "name": "idx_profile_owner_user_id"},
     {"keys": [("state", 1)], "name": "idx_profile_state"},
     {"keys": [("category", 1)], "name": "idx_profile_category"},
     {"keys": [("created_at", -1)], "name": "idx_profile_created_at"}

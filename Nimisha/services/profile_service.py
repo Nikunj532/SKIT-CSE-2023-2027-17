@@ -72,7 +72,11 @@ class ProfileService:
         with open(self.data_file, "w", encoding="utf-8") as f:
             json.dump(profiles, f, indent=2, ensure_ascii=False)
 
-    def create_profile(self, profile_in: ProfileCreate) -> ProfileResponse:
+    def create_profile(
+        self,
+        profile_in: ProfileCreate,
+        owner_user_id: Optional[str] = None,
+    ) -> ProfileResponse:
         """
         Creates a new citizen profile.
         Persists into MongoDB or JSON file.
@@ -83,6 +87,7 @@ class ProfileService:
         profile_data = profile_in.model_dump()
         profile_data.update({
             "profile_id": profile_id,
+            "owner_user_id": owner_user_id,
             "created_at": now,
             "updated_at": now
         })
@@ -147,12 +152,29 @@ class ProfileService:
             self._write_profiles_file(profiles)
             return ProfileResponse(**stored_data)
 
-    def list_profiles(self, skip: int = 0, limit: int = 20) -> List[ProfileResponse]:
+    def list_profiles(
+        self,
+        skip: int = 0,
+        limit: int = 20,
+        owner_user_id: Optional[str] = None,
+        include_unowned_only: bool = False,
+    ) -> List[ProfileResponse]:
         """
-        Lists stored citizen profiles with pagination.
+        Lists stored citizen profiles with pagination and optional ownership scoping.
+        When owner_user_id is provided, returns only profiles owned by that user.
+        When include_unowned_only is True, excludes privately owned profiles.
         """
         if self.backend_type == "mongodb" and self.collection is not None:
-            cursor = self.collection.find().skip(skip).limit(limit)
+            query: Dict[str, object] = {}
+            if owner_user_id is not None:
+                query["owner_user_id"] = owner_user_id
+            elif include_unowned_only:
+                query["$or"] = [
+                    {"owner_user_id": None},
+                    {"owner_user_id": {"$exists": False}},
+                ]
+
+            cursor = self.collection.find(query).skip(skip).limit(limit)
             results = []
             for doc in cursor:
                 doc["_id"] = str(doc.get("_id", ""))
@@ -160,8 +182,13 @@ class ProfileService:
             return results
         else:
             profiles = self._read_profiles_file()
-            items = list(profiles.values())[skip:skip + limit]
-            return [ProfileResponse(**p) for p in items]
+            items = list(profiles.values())
+            if owner_user_id is not None:
+                items = [p for p in items if p.get("owner_user_id") == owner_user_id]
+            elif include_unowned_only:
+                items = [p for p in items if not p.get("owner_user_id")]
+            paged = items[skip:skip + limit]
+            return [ProfileResponse(**p) for p in paged]
 
     def clear_all(self) -> None:
         """Utility for test isolation."""

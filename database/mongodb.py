@@ -2,6 +2,13 @@ import os
 import logging
 from typing import Optional
 
+try:
+    from dotenv import load_dotenv  # type: ignore
+
+    load_dotenv(override=False)
+except ImportError:
+    pass
+
 logger = logging.getLogger("adhikar_setu.database")
 
 # Environment configuration with safe defaults

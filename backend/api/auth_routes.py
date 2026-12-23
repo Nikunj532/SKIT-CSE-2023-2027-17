@@ -9,8 +9,15 @@ import re
 import secrets
 from typing import Dict, Optional
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
+
+from Nimisha.services.security import (
+    create_access_token,
+    get_current_user,
+    hash_password,
+    verify_password,
+)
 
 router = APIRouter(prefix="/auth", tags=["Citizen Authentication"])
 
@@ -42,8 +49,8 @@ _USER_DB: Dict[str, dict] = {
 
 
 def _hash_password(password: str) -> str:
-    """Hashes a password with SHA-256 for secure comparison."""
-    return hashlib.sha256(password.strip().encode()).hexdigest()
+    """Hashes a password using salted PBKDF2-HMAC-SHA256."""
+    return hash_password(password)
 
 
 class UserRegisterRequest(BaseModel):
@@ -117,7 +124,11 @@ def register_user(req: UserRegisterRequest):
     }
     _USER_DB[email] = record
 
-    token = f"jwt_sim_{secrets.token_hex(16)}"
+    token = create_access_token(
+        user_id=user_id,
+        email=record["email"],
+        name=record["name"],
+    )
     return AuthResponse(
         message="Account created successfully",
         access_token=token,
@@ -138,19 +149,21 @@ def register_user(req: UserRegisterRequest):
 def login_user(req: UserLoginRequest):
     """
     Authenticates a citizen using their email and password.
-    Returns an access token and citizen user profile info.
+    Returns a signed Bearer access token and citizen user profile info.
     """
     email = req.email
-    password_hash = _hash_password(req.password)
-
     user_data = _USER_DB.get(email)
-    if not user_data or user_data["password_hash"] != password_hash:
+    if not user_data or not verify_password(req.password, user_data["password_hash"]):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password. Please verify your credentials."
         )
 
-    token = f"jwt_sim_{secrets.token_hex(16)}"
+    token = create_access_token(
+        user_id=user_data["user_id"],
+        email=user_data["email"],
+        name=user_data["name"],
+    )
     return AuthResponse(
         message="Login successful",
         access_token=token,
@@ -161,6 +174,19 @@ def login_user(req: UserLoginRequest):
             created_at=user_data["created_at"]
         )
     )
+
+
+@router.get(
+    "/me",
+    summary="Verify current Bearer token and return authenticated citizen identity"
+)
+def get_authenticated_user(current_user: dict = Depends(get_current_user)):
+    """Returns the verified identity claims for the active Bearer access token."""
+    return {
+        "user_id": current_user["sub"],
+        "email": current_user.get("email"),
+        "name": current_user.get("name"),
+    }
 
 
 @router.get(
