@@ -49,18 +49,12 @@ def get_recommendations_for_profile(
 
     ensure_profile_access(profile.owner_user_id, current_user)
 
-    result = service.recommend_by_profile_id(
-        profile_id=profile_id,
+    return service.recommend_for_stored_profile(
+        profile=profile,
         min_score=min_score,
         category=category,
         limit=limit,
     )
-    if result is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Profile with ID '{profile_id}' not found.",
-        )
-    return result
 
 
 @router.post(

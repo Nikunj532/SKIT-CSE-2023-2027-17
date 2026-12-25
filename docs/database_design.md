@@ -142,7 +142,7 @@ The backend persistence layer implements a dual-tier strategy:
 1. **MongoDB Primary Storage:**
    - Active when MongoDB server is reachable via connection string configured in `MONGODB_URI` (default: `mongodb://localhost:27017`).
    - Database name configured via `MONGODB_DB_NAME` (default: `adhikar_setu`).
-   - Collections: `profiles` (schema validator and indexes initialized idempotently via `init_profiles_collection` / `init_profiles_indexes`).
+   - Collections: `profiles` (schema validator and indexes initialized idempotently via `init_profiles_collection` / `init_profiles_indexes`), plus `auth_login_attempts` (used for login brute-force throttling when MongoDB is active).
    - All connection credentials remain strictly in environment variables (`.env`).
 2. **Local Fallback Storage:**
    - When MongoDB is unavailable or during standalone offline testing, `ProfileService` transparently persists to local JSON storage (`data/profiles.json`).

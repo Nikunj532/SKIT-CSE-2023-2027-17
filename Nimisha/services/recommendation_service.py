@@ -428,21 +428,17 @@ class RecommendationService:
             recommendations=paged_recommendations,
         )
 
-    def recommend_by_profile_id(
+    def recommend_for_stored_profile(
         self,
-        profile_id: str,
+        profile: ProfileResponse,
         min_score: float = 40.0,
         category: Optional[str] = None,
         limit: int = 10,
-    ) -> Optional[RecommendationResponse]:
+    ) -> RecommendationResponse:
         """
-        Fetches an existing profile by ID and returns personalized scheme recommendations.
+        Generates personalized scheme recommendations from an already-loaded
+        ProfileResponse object without performing a duplicate database lookup.
         """
-        profile = self.profile_service.get_profile(profile_id)
-        if not profile:
-            return None
-
-        # Convert ProfileResponse to ProfileBase for evaluation
         profile_base = ProfileBase(
             name=profile.name,
             age=profile.age,
@@ -461,7 +457,28 @@ class RecommendationService:
             min_score=min_score,
             category=category,
             limit=limit,
-            profile_id=profile_id,
+            profile_id=profile.profile_id,
+        )
+
+    def recommend_by_profile_id(
+        self,
+        profile_id: str,
+        min_score: float = 40.0,
+        category: Optional[str] = None,
+        limit: int = 10,
+    ) -> Optional[RecommendationResponse]:
+        """
+        Fetches an existing profile by ID and returns personalized scheme recommendations.
+        """
+        profile = self.profile_service.get_profile(profile_id)
+        if not profile:
+            return None
+
+        return self.recommend_for_stored_profile(
+            profile=profile,
+            min_score=min_score,
+            category=category,
+            limit=limit,
         )
 
     def check_scheme_eligibility(

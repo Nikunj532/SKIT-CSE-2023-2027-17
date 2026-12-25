@@ -1,6 +1,6 @@
 import json
-import uuid
 import logging
+import secrets
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -81,7 +81,7 @@ class ProfileService:
         Creates a new citizen profile.
         Persists into MongoDB or JSON file.
         """
-        profile_id = f"prof_{uuid.uuid4().hex[:8]}"
+        profile_id = f"prof_{secrets.token_hex(8)}"
         now = datetime.now(timezone.utc).isoformat()
 
         profile_data = profile_in.model_dump()
