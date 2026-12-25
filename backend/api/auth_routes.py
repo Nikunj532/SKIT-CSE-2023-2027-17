@@ -9,8 +9,20 @@ import re
 import secrets
 from typing import Dict, Optional
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator
+
+from Nimisha.services.security import (
+    check_login_rate_limit,
+    clear_login_attempts,
+    create_access_token,
+    get_current_user,
+    hash_password,
+    is_debug_enabled,
+    needs_password_rehash,
+    record_failed_login,
+    verify_password,
+)
 
 router = APIRouter(prefix="/auth", tags=["Citizen Authentication"])
 
@@ -42,8 +54,8 @@ _USER_DB: Dict[str, dict] = {
 
 
 def _hash_password(password: str) -> str:
-    """Hashes a password with SHA-256 for secure comparison."""
-    return hashlib.sha256(password.strip().encode()).hexdigest()
+    """Hashes a password using salted PBKDF2-HMAC-SHA256."""
+    return hash_password(password)
 
 
 class UserRegisterRequest(BaseModel):
@@ -59,6 +71,13 @@ class UserRegisterRequest(BaseModel):
         if not re.match(pattern, clean):
             raise ValueError("Invalid email format. Please provide a valid email address.")
         return clean
+
+    @field_validator("password")
+    @classmethod
+    def validate_non_blank_password(cls, v: str) -> str:
+        if not v or not v.strip():
+            raise ValueError("Password cannot be empty or whitespace-only.")
+        return v
 
 
 class UserLoginRequest(BaseModel):
@@ -117,7 +136,18 @@ def register_user(req: UserRegisterRequest):
     }
     _USER_DB[email] = record
 
-    token = f"jwt_sim_{secrets.token_hex(16)}"
+    try:
+        token = create_access_token(
+            user_id=user_id,
+            email=record["email"],
+            name=record["name"],
+        )
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Server authentication secret is not properly configured.",
+        ) from exc
+
     return AuthResponse(
         message="Account created successfully",
         access_token=token,
@@ -135,22 +165,42 @@ def register_user(req: UserRegisterRequest):
     response_model=AuthResponse,
     summary="Citizen login using Email ID & Password"
 )
-def login_user(req: UserLoginRequest):
+def login_user(req: UserLoginRequest, request: Request):
     """
     Authenticates a citizen using their email and password.
-    Returns an access token and citizen user profile info.
+    Enforces login throttling, transparently upgrades legacy password hashes to PBKDF2,
+    and returns a signed Bearer access token.
     """
     email = req.email
-    password_hash = _hash_password(req.password)
+    client_ip = request.client.host if request.client else "unknown"
+    check_login_rate_limit(email, client_ip)
 
     user_data = _USER_DB.get(email)
-    if not user_data or user_data["password_hash"] != password_hash:
+    if not user_data or not verify_password(req.password, user_data["password_hash"]):
+        record_failed_login(email, client_ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password. Please verify your credentials."
         )
 
-    token = f"jwt_sim_{secrets.token_hex(16)}"
+    clear_login_attempts(email, client_ip)
+
+    # Upgrade legacy SHA-256 hashes seamlessly to salted PBKDF2 on successful login
+    if needs_password_rehash(user_data["password_hash"]):
+        user_data["password_hash"] = hash_password(req.password)
+
+    try:
+        token = create_access_token(
+            user_id=user_data["user_id"],
+            email=user_data["email"],
+            name=user_data["name"],
+        )
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Server authentication secret is not properly configured.",
+        ) from exc
+
     return AuthResponse(
         message="Login successful",
         access_token=token,
@@ -164,11 +214,33 @@ def login_user(req: UserLoginRequest):
 
 
 @router.get(
+    "/me",
+    summary="Verify current Bearer token and return authenticated citizen identity"
+)
+def get_authenticated_user(current_user: dict = Depends(get_current_user)):
+    """Returns the verified identity claims for the active Bearer access token."""
+    return {
+        "user_id": current_user["sub"],
+        "email": current_user.get("email"),
+        "name": current_user.get("name"),
+    }
+
+
+@router.get(
     "/demo-accounts",
     summary="Get list of demo accounts for evaluation and quick testing"
 )
 def get_demo_accounts():
-    """Returns sample demo accounts with pre-configured credentials for presentation."""
+    """
+    Returns sample demo accounts in development/debug mode only.
+    Disabled in production or when DEBUG is false to prevent credential exposure.
+    """
+    if not is_debug_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Demo accounts endpoint is disabled in this environment.",
+        )
+
     return [
         {
             "name": u["name"],

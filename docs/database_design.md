@@ -74,6 +74,7 @@ The citizen profile entity stores demographic and socio-economic information req
 | `category` | `string` | Required | Social category (e.g. `General`, `OBC`, `SC`, `ST`, `EWS`) |
 | `disability_status` | `string` | Default: `"No"` | Disability indicator (`Yes` / `No`) |
 | `qualification` | `string` | Optional | Highest educational qualification |
+| `owner_user_id` | `string` / `null` | Optional | Authenticated citizen `user_id` owning the profile for access control |
 | `created_at` | `string` (ISO 8601) | Auto-generated UTC | Creation timestamp |
 | `updated_at` | `string` (ISO 8601) | Auto-generated UTC | Last update timestamp |
 
@@ -99,6 +100,7 @@ The citizen profile entity stores demographic and socio-economic information req
       category: { bsonType: "string" },
       disability_status: { bsonType: "string" },
       qualification: { bsonType: ["string", "null"] },
+      owner_user_id: { bsonType: ["string", "null"] },
       created_at: { bsonType: "string" },
       updated_at: { bsonType: "string" }
     }
@@ -111,9 +113,10 @@ The citizen profile entity stores demographic and socio-economic information req
 To ensure optimal query performance and business constraint enforcement, the following indexes are defined:
 
 1. **`idx_profile_id_unique`**: `{ profile_id: 1 }` (Unique index) — Enforces unique business identifiers across all citizen profiles.
-2. **`idx_profile_state`**: `{ state: 1 }` — Accelerates geographic filtering and regional scheme alignment.
-3. **`idx_profile_category`**: `{ category: 1 }` — Optimizes social category and quota matching.
-4. **`idx_profile_created_at`**: `{ created_at: -1 }` — Enables efficient chronological sorting.
+2. **`idx_profile_owner_user_id`**: `{ owner_user_id: 1 }` — Filters and isolates citizen profiles by owning authenticated account.
+3. **`idx_profile_state`**: `{ state: 1 }` — Accelerates geographic filtering and regional scheme alignment.
+4. **`idx_profile_category`**: `{ category: 1 }` — Optimizes social category and quota matching.
+5. **`idx_profile_created_at`**: `{ created_at: -1 }` — Enables efficient chronological sorting.
 
 ---
 
@@ -139,7 +142,7 @@ The backend persistence layer implements a dual-tier strategy:
 1. **MongoDB Primary Storage:**
    - Active when MongoDB server is reachable via connection string configured in `MONGODB_URI` (default: `mongodb://localhost:27017`).
    - Database name configured via `MONGODB_DB_NAME` (default: `adhikar_setu`).
-   - Collections: `profiles` (schema validator and indexes initialized idempotently via `init_profiles_collection` / `init_profiles_indexes`).
+   - Collections: `profiles` (schema validator and indexes initialized idempotently via `init_profiles_collection` / `init_profiles_indexes`), plus `auth_login_attempts` (used for login brute-force throttling when MongoDB is active).
    - All connection credentials remain strictly in environment variables (`.env`).
 2. **Local Fallback Storage:**
    - When MongoDB is unavailable or during standalone offline testing, `ProfileService` transparently persists to local JSON storage (`data/profiles.json`).

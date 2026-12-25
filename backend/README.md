@@ -74,16 +74,17 @@ cp .env.example .env
 
 To run the backend server locally with hot-reloading:
 
-### Option A: From Repository Root
+### Option A: From Repository Root (Recommended — Unified Security & API Entrypoint)
+```bash
+uvicorn backend.main:app --reload
+```
+
+### Option B: Sprint 2 App Entrypoint (Also Protected by Shared CORS & Security Middleware)
 ```bash
 uvicorn app.main:app --reload --app-dir backend
 ```
 
-### Option B: From `backend` Directory
-```bash
-cd backend
-uvicorn app.main:app --reload
-```
+> **Production Security Note:** When running with `APP_ENV=production`, you **must** set a strong non-placeholder `AUTH_SECRET_KEY` (32+ chars), set `DEBUG=False`, configure explicit `ALLOWED_ORIGINS` (wildcards are blocked in production), and configure `ALERT_API_KEY` + `FIREBASE_CREDENTIALS_PATH` / `MONGODB_URI` in `.env`. Both `backend.main:app` and `backend.app.main:app` enforce login, ownership checks, CORS policy, and HTTP security headers consistently.
 
 ---
 
@@ -115,5 +116,10 @@ Once the server is running, you can access:
 * `GET /api/profile/{profile_id}/recommendations`: Get personalized, ranked scheme recommendations based on citizen eligibility criteria (`min_score`, `category`, `limit`).
 * `POST /api/recommendations`: Calculate personalized recommendations for an ad-hoc profile payload (guest discovery without prior database registration).
 * `POST /api/schemes/{scheme_id}/check-eligibility`: Perform detailed eligibility audit for a specific scheme against a citizen profile.
+
+### 4. Authentication, Data Security & Citizen Alerts (`/api`)
+* `POST /api/auth/register` & `POST /api/auth/login`: Authenticate citizen accounts using PBKDF2-HMAC-SHA256 password verification and signed HS256 JWT Bearer tokens.
+* `GET /api/auth/me`: Verify current Bearer access token and inspect authenticated identity.
+* `POST /api/citizen/notify`: Dispatch Firebase Cloud Messaging (FCM) push alerts (protected via constant-time `X-API-Key` header check).
 
 

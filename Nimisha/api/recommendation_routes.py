@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from Nimisha.schemas.profile import ProfileBase
@@ -7,6 +7,10 @@ from Nimisha.schemas.recommendation import (
     RecommendationResponse,
 )
 from Nimisha.services.recommendation_service import RecommendationService
+from Nimisha.services.security import (
+    ensure_profile_access,
+    get_optional_or_configured_user,
+)
 
 router = APIRouter(tags=["Scheme Recommendations & Eligibility"])
 
@@ -29,23 +33,28 @@ def get_recommendations_for_profile(
     category: Optional[str] = Query(None, description="Filter recommendations by scheme category"),
     limit: int = Query(10, ge=1, le=50, description="Maximum number of recommendations to return"),
     service: RecommendationService = Depends(get_recommendation_service),
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_or_configured_user),
 ):
     """
     Evaluates citizen profile against all government welfare schemes and returns
     personalized, ranked recommendations with transparent eligibility justifications.
+    Enforces profile ownership for protected citizen accounts.
     """
-    result = service.recommend_by_profile_id(
-        profile_id=profile_id,
-        min_score=min_score,
-        category=category,
-        limit=limit,
-    )
-    if result is None:
+    profile = service.profile_service.get_profile(profile_id)
+    if profile is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Profile with ID '{profile_id}' not found.",
         )
-    return result
+
+    ensure_profile_access(profile.owner_user_id, current_user)
+
+    return service.recommend_for_stored_profile(
+        profile=profile,
+        min_score=min_score,
+        category=category,
+        limit=limit,
+    )
 
 
 @router.post(

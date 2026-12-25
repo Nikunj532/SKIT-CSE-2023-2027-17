@@ -18,6 +18,7 @@ from fastapi.security import APIKeyHeader
 
 from Nimisha.schemas.alert import NotificationRequest, NotificationResponse
 from Nimisha.services.alert_service import AlertService
+from Nimisha.services.security import verify_api_key_constant_time
 
 logger = logging.getLogger("adhikar_setu.alert_routes")
 
@@ -39,9 +40,8 @@ def _require_api_key(api_key: str = Security(_api_key_header)) -> str:
     """
     expected_key = os.getenv("ALERT_API_KEY", "").strip()
 
-    # Treat an empty / missing expected key the same as a wrong key so that
-    # a misconfigured server never accidentally accepts unauthenticated calls.
-    if not expected_key or api_key != expected_key:
+    # Constant-time check prevents timing side-channel leaks.
+    if not verify_api_key_constant_time(api_key, expected_key):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or missing API key. Provide a valid X-API-Key header.",
